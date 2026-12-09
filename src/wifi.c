@@ -11,6 +11,7 @@ typedef struct {
   gboolean       active, busy, saved;
   gboolean       secure, enterprise, sae, owe, wep;
 
+  gchar *key, *iface;            /* key in w->rows, adapter this row belongs to */
   GtkWidget *row, *slide, *icon, *name, *status, *lock, *spinner, *btn, *chev;
   GtkWidget *revealer, *pw_box, *pw_entry, *details, *forget;
 } WRow;
@@ -19,8 +20,6 @@ struct _RiftWifi {
   RiftPlugin    *rp;
   NMClient      *client;
   GCancellable  *cancel;
-  NMDeviceWifi  *dev;
-  gchar         *iface;          /* adapter the user picked */
   NMAccessPoint *active_ap;      /* ap on the panel, watched for strength changes */
   guint          anim_id;
   gint           anim_frame;
@@ -28,7 +27,6 @@ struct _RiftWifi {
   /* page widgets, NULL when the popup isn't built */
   GtkWidget  *page, *power, *adapter, *spinner, *search, *list, *placeholder;
   GHashTable *rows;              /* ssid -> WRow (owned by the row widget) */
-  gchar      *adapters_sig;
 
   guint    refresh_id, scan_timer, tick_timer, spin_timeout;
   gboolean syncing;
@@ -162,20 +160,20 @@ is_cancelled (GError *e)
   return g_error_matches (e, G_IO_ERROR, G_IO_ERROR_CANCELLED);
 }
 
-/* saved conns for this device, caller frees (may be NULL) */
+/* saved conns for one adapter, caller frees (may be NULL) */
 static GPtrArray *
-device_connections (RiftWifi *w)
+device_connections (RiftWifi *w, NMDeviceWifi *dev)
 {
-  if (!w->client || !w->dev)
+  if (!w->client || !dev)
     return NULL;
-  return nm_device_filter_connections (NM_DEVICE (w->dev), nm_client_get_connections (w->client));
+  return nm_device_filter_connections (NM_DEVICE (dev), nm_client_get_connections (w->client));
 }
 
 static NMConnection *
-find_saved (RiftWifi *w, NMAccessPoint *ap)
+find_saved (RiftWifi *w, NMDeviceWifi *dev, NMAccessPoint *ap)
 {
   NMConnection *res = NULL;
-  GPtrArray *dc = device_connections (w);
+  GPtrArray *dc = device_connections (w, dev);
   if (!dc)
     return NULL;
   GPtrArray *ac = nm_access_point_filter_connections (ap, dc);
@@ -187,21 +185,19 @@ find_saved (RiftWifi *w, NMAccessPoint *ap)
   return res;
 }
 
+/* forget a network everywhere, on every adapter */
 static void
 forget_ssid (RiftWifi *w, const char *ssid)
 {
-  GPtrArray *dc = device_connections (w);
-  if (!dc)
-    return;
-  for (guint i = 0; i < dc->len; i++)
+  const GPtrArray *all = w->client ? nm_client_get_connections (w->client) : NULL;
+  for (guint i = 0; all && i < all->len; i++)
     {
-      NMConnection *c = g_ptr_array_index (dc, i);
+      NMConnection *c = g_ptr_array_index (all, i);
       gchar *s = conn_ssid (c);
       if (g_strcmp0 (s, ssid) == 0 && NM_IS_REMOTE_CONNECTION (c))
         nm_remote_connection_delete_async (NM_REMOTE_CONNECTION (c), NULL, NULL, NULL);
       g_free (s);
     }
-  g_ptr_array_unref (dc);
 }
 
 /* panel icon */
@@ -450,11 +446,20 @@ add_activate_done (GObject *src, GAsyncResult *res, gpointer data)
   schedule_refresh (w);
 }
 
+/* the adapter a row belongs to, NULL if it has gone away */
+static NMDeviceWifi *
+row_dev (WRow *r)
+{
+  NMDevice *d = r->w->client ? nm_client_get_device_by_iface (r->w->client, r->iface) : NULL;
+  return NM_IS_DEVICE_WIFI (d) ? NM_DEVICE_WIFI (d) : NULL;
+}
+
 static void
 do_connect (WRow *r)
 {
   RiftWifi *w = r->w;
-  if (!w->client || !w->dev || !r->ap)
+  NMDeviceWifi *dev = row_dev (r);
+  if (!w->client || !dev || !r->ap)
     return;
 
   clear_failure (w);
@@ -462,12 +467,12 @@ do_connect (WRow *r)
   w->attempt_ssid = g_strdup (r->ssid);
 
   const char *ap_path = nm_object_get_path (NM_OBJECT (r->ap));
-  NMConnection *saved = find_saved (w, r->ap);
+  NMConnection *saved = find_saved (w, dev, r->ap);
 
   if (saved)
     {
       w->attempt_new = FALSE;
-      nm_client_activate_connection_async (w->client, saved, NM_DEVICE (w->dev), ap_path,
+      nm_client_activate_connection_async (w->client, saved, NM_DEVICE (dev), ap_path,
                                            w->cancel, activate_done, w);
       g_object_unref (saved);
     }
@@ -488,7 +493,7 @@ do_connect (WRow *r)
           nm_connection_add_setting (partial, sec);
         }
       w->attempt_new = TRUE;
-      nm_client_add_and_activate_connection_async (w->client, partial, NM_DEVICE (w->dev), ap_path,
+      nm_client_add_and_activate_connection_async (w->client, partial, NM_DEVICE (dev), ap_path,
                                                    w->cancel, add_activate_done, w);
       g_clear_object (&partial);
     }
@@ -499,12 +504,13 @@ do_connect (WRow *r)
 }
 
 static void
-do_disconnect (RiftWifi *w)
+do_disconnect (WRow *r)
 {
-  NMActiveConnection *ac = w->dev ? nm_device_get_active_connection (NM_DEVICE (w->dev)) : NULL;
+  NMDeviceWifi *dev = row_dev (r);
+  NMActiveConnection *ac = dev ? nm_device_get_active_connection (NM_DEVICE (dev)) : NULL;
   if (ac)
-    nm_client_deactivate_connection_async (w->client, ac, NULL, NULL, NULL);
-  g_clear_pointer (&w->attempt_ssid, g_free);
+    nm_client_deactivate_connection_async (r->w->client, ac, NULL, NULL, NULL);
+  g_clear_pointer (&r->w->attempt_ssid, g_free);
 }
 
 static void
@@ -554,7 +560,7 @@ on_row_button (GtkButton *b, WRow *r)
 {
   if (r->active)
     {
-      do_disconnect (r->w);
+      do_disconnect (r);
       return;
     }
   if ((r->enterprise || r->wep) && !r->saved)
@@ -610,7 +616,7 @@ on_forget (GtkButton *b, WRow *r)
 {
   RiftWifi *w = r->w;
   if (r->active)
-    do_disconnect (w);
+    do_disconnect (r);
   forget_ssid (w, r->ssid);
   clear_failure (w);
   row_set_expanded (r, FALSE);
@@ -620,6 +626,8 @@ static void
 row_free (gpointer data)
 {
   WRow *r = data;
+  g_free (r->key);
+  g_free (r->iface);
   g_free (r->ssid);
   g_clear_object (&r->ap);
   g_free (r);
@@ -647,11 +655,13 @@ small_label (gboolean dim)
 }
 
 static WRow *
-row_new (RiftWifi *w, const char *ssid)
+row_new (RiftWifi *w, const char *key, const char *ssid, const char *iface)
 {
   WRow *r = g_new0 (WRow, 1);
-  r->w    = w;
-  r->ssid = g_strdup (ssid);
+  r->w     = w;
+  r->key   = g_strdup (key);
+  r->ssid  = g_strdup (ssid);
+  r->iface = g_strdup (iface);
 
   r->row   = gtk_list_box_row_new ();
   r->slide = gtk_revealer_new ();
@@ -671,7 +681,9 @@ row_new (RiftWifi *w, const char *ssid)
 
   GtkWidget *texts = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
   gtk_widget_set_valign (texts, GTK_ALIGN_CENTER);
-  r->name = gtk_label_new (ssid);
+  gchar *title = g_strdup_printf ("%s  (%s)", ssid, iface);
+  r->name = gtk_label_new (title);
+  g_free (title);
   gtk_label_set_xalign (GTK_LABEL (r->name), 0);
   gtk_label_set_ellipsize (GTK_LABEL (r->name), PANGO_ELLIPSIZE_END);
   r->status = small_label (TRUE);
@@ -930,24 +942,13 @@ on_last_scan (GObject *o, GParamSpec *p, RiftWifi *w)
   schedule_refresh (w);
 }
 
+/* hook a wifi adapter's signals once, so any adapter refreshes the list */
 static void
-set_device (RiftWifi *w, NMDeviceWifi *dev)
+watch_device (RiftWifi *w, NMDeviceWifi *dev)
 {
-  if (dev == w->dev)
+  if (g_object_get_data (G_OBJECT (dev), "rift-watched"))
     return;
-
-  if (w->dev)
-    {
-      g_signal_handlers_disconnect_by_data (w->dev, w);
-      g_clear_object (&w->dev);
-    }
-  track_active_ap (w, NULL);
-  clear_rows (w);
-  spin_stop (w);
-
-  if (!dev)
-    return;
-  w->dev = g_object_ref (dev);
+  g_object_set_data (G_OBJECT (dev), "rift-watched", GINT_TO_POINTER (1));
   g_signal_connect_swapped (dev, "access-point-added",          G_CALLBACK (schedule_refresh), w);
   g_signal_connect_swapped (dev, "access-point-removed",        G_CALLBACK (schedule_refresh), w);
   g_signal_connect_swapped (dev, "notify::active-access-point", G_CALLBACK (schedule_refresh), w);
@@ -956,32 +957,23 @@ set_device (RiftWifi *w, NMDeviceWifi *dev)
 }
 
 static void
-pick_device (RiftWifi *w)
+request_scan (RiftWifi *w)
 {
-  NMDeviceWifi *pref = NULL, *active = NULL, *first = NULL;
+  if (!w->client || !nm_client_wireless_get_enabled (w->client))
+    return;
   const GPtrArray *devs = nm_client_get_devices (w->client);
-
+  gboolean any = FALSE;
   for (guint i = 0; devs && i < devs->len; i++)
     {
       NMDevice *d = g_ptr_array_index (devs, i);
-      if (!NM_IS_DEVICE_WIFI (d))
-        continue;
-      if (!first)
-        first = NM_DEVICE_WIFI (d);
-      if (!active && nm_device_get_active_connection (d))
-        active = NM_DEVICE_WIFI (d);
-      if (w->iface && g_strcmp0 (nm_device_get_iface (d), w->iface) == 0)
-        pref = NM_DEVICE_WIFI (d);
+      if (NM_IS_DEVICE_WIFI (d))
+        {
+          nm_device_wifi_request_scan_async (NM_DEVICE_WIFI (d), NULL, NULL, NULL);
+          any = TRUE;
+        }
     }
-  set_device (w, pref ? pref : active ? active : first);
-}
-
-static void
-request_scan (RiftWifi *w)
-{
-  if (!w->dev || !w->client || !nm_client_wireless_get_enabled (w->client))
+  if (!any)
     return;
-  nm_device_wifi_request_scan_async (w->dev, NULL, NULL, NULL);
   if (w->spinner)
     gtk_spinner_start (GTK_SPINNER (w->spinner));
   if (w->spin_timeout)
@@ -1005,37 +997,21 @@ tick_timer_cb (gpointer data)
 
 /* refresh */
 
+/* one row's worth of data, collected on each refresh */
+typedef struct {
+  NMAccessPoint *ap;
+  gchar         *ssid, *iface;
+  gboolean       active, saved;
+  NMDeviceState  st;
+} Cand;
+
 static void
-sync_adapters (RiftWifi *w)
+cand_free (gpointer p)
 {
-  GString *sig = g_string_new (NULL);
-  const GPtrArray *devs = w->client ? nm_client_get_devices (w->client) : NULL;
-  guint n = 0;
-
-  for (guint i = 0; devs && i < devs->len; i++)
-    if (NM_IS_DEVICE_WIFI (g_ptr_array_index (devs, i)))
-      {
-        g_string_append_printf (sig, "%s;", nm_device_get_iface (g_ptr_array_index (devs, i)));
-        n++;
-      }
-
-  if (g_strcmp0 (sig->str, w->adapters_sig) != 0)
-    {
-      g_free (w->adapters_sig);
-      w->adapters_sig = g_strdup (sig->str);
-      gtk_combo_box_text_remove_all (GTK_COMBO_BOX_TEXT (w->adapter));
-      for (guint i = 0; devs && i < devs->len; i++)
-        {
-          NMDevice *d = g_ptr_array_index (devs, i);
-          if (NM_IS_DEVICE_WIFI (d))
-            gtk_combo_box_text_append (GTK_COMBO_BOX_TEXT (w->adapter),
-                                       nm_device_get_iface (d), nm_device_get_iface (d));
-        }
-    }
-  if (w->dev)
-    gtk_combo_box_set_active_id (GTK_COMBO_BOX (w->adapter), nm_device_get_iface (NM_DEVICE (w->dev)));
-  gtk_widget_set_visible (w->adapter, n > 1);
-  g_string_free (sig, TRUE);
+  Cand *c = p;
+  g_free (c->ssid);
+  g_free (c->iface);
+  g_free (c);
 }
 
 static gboolean
@@ -1055,14 +1031,25 @@ do_refresh (gpointer data)
   w->syncing = TRUE;
   gtk_widget_set_sensitive (w->power, hw);
   gtk_switch_set_active (GTK_SWITCH (w->power), on);
-  sync_adapters (w);
   w->syncing = FALSE;
 
+  const GPtrArray *devs = running ? nm_client_get_devices (w->client) : NULL;
+  gboolean any_dev = FALSE;
+  for (guint i = 0; devs && i < devs->len; i++)
+    {
+      NMDevice *d = g_ptr_array_index (devs, i);
+      if (NM_IS_DEVICE_WIFI (d))
+        {
+          watch_device (w, NM_DEVICE_WIFI (d));
+          any_dev = TRUE;
+        }
+    }
+
   const char *ph = NULL;
-  if (!running)   ph = "NetworkManager is not running.";
-  else if (!hw)   ph = "Wi-Fi is disabled by a hardware switch.";
-  else if (!on)   ph = "Wi-Fi is off.";
-  else if (!w->dev) ph = "No Wi-Fi adapter found.";
+  if (!running)      ph = "NetworkManager is not running.";
+  else if (!hw)      ph = "Wi-Fi is disabled by a hardware switch.";
+  else if (!on)      ph = "Wi-Fi is off.";
+  else if (!any_dev) ph = "No Wi-Fi adapter found.";
   if (ph)
     {
       clear_rows (w);
@@ -1071,70 +1058,98 @@ do_refresh (gpointer data)
     }
   gtk_label_set_text (GTK_LABEL (w->placeholder), "Searching for networks…");
 
-  /* strongest AP per SSID */
-  GHashTable *best = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
-  const GPtrArray *aps = nm_device_wifi_get_access_points (w->dev);
-  for (guint i = 0; aps && i < aps->len; i++)
+  /* one entry per network per adapter, so the same network can show twice */
+  GHashTable *cands = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, cand_free);
+  for (guint i = 0; devs && i < devs->len; i++)
     {
-      NMAccessPoint *ap = g_ptr_array_index (aps, i);
-      gchar *ssid = ap_ssid (ap);
-      if (!ssid)
-        continue;                                   /* hidden networks */
-      NMAccessPoint *cur = g_hash_table_lookup (best, ssid);
-      if (!cur || nm_access_point_get_strength (ap) > nm_access_point_get_strength (cur))
-        g_hash_table_insert (best, ssid, ap);
-      else
-        g_free (ssid);
-    }
+      NMDevice *d = g_ptr_array_index (devs, i);
+      if (!NM_IS_DEVICE_WIFI (d))
+        continue;
+      NMDeviceWifi *dev = NM_DEVICE_WIFI (d);
+      const char *iface = nm_device_get_iface (d);
 
-  /* saved SSIDs for this device */
-  GHashTable *saved = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
-  GPtrArray *dc = device_connections (w);
-  for (guint i = 0; dc && i < dc->len; i++)
-    {
-      gchar *s = conn_ssid (g_ptr_array_index (dc, i));
-      if (s)
-        g_hash_table_add (saved, s);
-    }
-  if (dc)
-    g_ptr_array_unref (dc);
+      /* strongest AP per SSID on this adapter */
+      GHashTable *best = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+      const GPtrArray *aps = nm_device_wifi_get_access_points (dev);
+      for (guint j = 0; aps && j < aps->len; j++)
+        {
+          NMAccessPoint *ap = g_ptr_array_index (aps, j);
+          gchar *ssid = ap_ssid (ap);
+          if (!ssid)
+            continue;                                   /* hidden networks */
+          NMAccessPoint *cur = g_hash_table_lookup (best, ssid);
+          if (!cur || nm_access_point_get_strength (ap) > nm_access_point_get_strength (cur))
+            g_hash_table_insert (best, ssid, ap);
+          else
+            g_free (ssid);
+        }
 
-  /* SSID of the active / activating connection */
-  gchar *active_ssid = NULL;
-  NMActiveConnection *ac = nm_device_get_active_connection (NM_DEVICE (w->dev));
-  if (ac && nm_active_connection_get_connection (ac))
-    active_ssid = conn_ssid (NM_CONNECTION (nm_active_connection_get_connection (ac)));
-  NMDeviceState st = nm_device_get_state (NM_DEVICE (w->dev));
+      /* saved SSIDs for this adapter */
+      GHashTable *saved = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+      GPtrArray *dc = device_connections (w, dev);
+      for (guint j = 0; dc && j < dc->len; j++)
+        {
+          gchar *s = conn_ssid (g_ptr_array_index (dc, j));
+          if (s)
+            g_hash_table_add (saved, s);
+        }
+      if (dc)
+        g_ptr_array_unref (dc);
+
+      /* SSID of this adapter's active / activating connection */
+      gchar *active_ssid = NULL;
+      NMActiveConnection *ac = nm_device_get_active_connection (d);
+      if (ac && nm_active_connection_get_connection (ac))
+        active_ssid = conn_ssid (NM_CONNECTION (nm_active_connection_get_connection (ac)));
+      NMDeviceState st = nm_device_get_state (d);
+
+      GHashTableIter it;
+      gpointer k, v;
+      g_hash_table_iter_init (&it, best);
+      while (g_hash_table_iter_next (&it, &k, &v))
+        {
+          Cand *c = g_new0 (Cand, 1);
+          c->ap     = v;
+          c->ssid   = g_strdup (k);
+          c->iface  = g_strdup (iface);
+          c->active = g_strcmp0 (k, active_ssid) == 0;
+          c->saved  = g_hash_table_contains (saved, k);
+          c->st     = st;
+          g_hash_table_insert (cands, g_strdup_printf ("%s\t%s", (const gchar *) k, iface), c);
+        }
+
+      g_free (active_ssid);
+      g_hash_table_unref (saved);
+      g_hash_table_unref (best);
+    }
 
   /* drop vanished rows */
   GHashTableIter it;
   gpointer k, v;
   g_hash_table_iter_init (&it, w->rows);
   while (g_hash_table_iter_next (&it, &k, &v))
-    if (!g_hash_table_contains (best, k))
+    if (!g_hash_table_contains (cands, k))
       {
         g_hash_table_iter_remove (&it);
         gtk_widget_destroy (((WRow *) v)->row);
       }
 
   /* update in place so expanded rows and typed passwords survive */
-  g_hash_table_iter_init (&it, best);
+  g_hash_table_iter_init (&it, cands);
   while (g_hash_table_iter_next (&it, &k, &v))
     {
+      Cand *c = v;
       WRow *r = g_hash_table_lookup (w->rows, k);
       if (!r)
         {
-          r = row_new (w, k);
-          g_hash_table_insert (w->rows, r->ssid, r);
+          r = row_new (w, k, c->ssid, c->iface);
+          g_hash_table_insert (w->rows, r->key, r);
         }
-      row_update (r, v, g_strcmp0 (k, active_ssid) == 0, st, g_hash_table_contains (saved, k));
+      row_update (r, c->ap, c->active, c->st, c->saved);
     }
 
   gtk_list_box_invalidate_sort (GTK_LIST_BOX (w->list));
-
-  g_free (active_ssid);
-  g_hash_table_unref (saved);
-  g_hash_table_unref (best);
+  g_hash_table_unref (cands);
   return G_SOURCE_REMOVE;
 }
 
@@ -1186,7 +1201,6 @@ detach (RiftWifi *w)
   g_signal_handlers_disconnect_by_data (w->power,   w);
   g_signal_handlers_disconnect_by_data (w->adapter, w);
   g_signal_handlers_disconnect_by_data (w->search,  w->list);
-  g_clear_pointer (&w->adapters_sig, g_free);
   w->page = w->power = w->adapter = w->spinner = w->search = w->list = w->placeholder = NULL;
 }
 
@@ -1204,19 +1218,6 @@ on_power (GObject *sw, GParamSpec *p, RiftWifi *w)
   nm_client_dbus_set_property (w->client, NM_DBUS_PATH, NM_DBUS_INTERFACE, "WirelessEnabled",
                                g_variant_new_boolean (gtk_switch_get_active (GTK_SWITCH (sw))),
                                -1, NULL, NULL, NULL);
-}
-
-static void
-on_adapter (GtkComboBox *cb, RiftWifi *w)
-{
-  const char *id = gtk_combo_box_get_active_id (cb);
-  if (w->syncing || !id)
-    return;
-  g_free (w->iface);
-  w->iface = g_strdup (id);
-  pick_device (w);
-  request_scan (w);
-  schedule_refresh (w);
 }
 
 void
@@ -1238,7 +1239,6 @@ rift_wifi_attach (RiftWifi *w, GtkWidget *page)
 
   g_signal_connect (w->list,    "row-activated",  G_CALLBACK (on_row_activated), w);
   g_signal_connect (w->power,   "notify::active", G_CALLBACK (on_power),         w);
-  g_signal_connect (w->adapter, "changed",        G_CALLBACK (on_adapter),       w);
   g_signal_connect_swapped (w->search, "search-changed",
                             G_CALLBACK (gtk_list_box_invalidate_filter), w->list);
   g_signal_connect (page, "map",     G_CALLBACK (on_page_map),     w);
@@ -1260,7 +1260,6 @@ rift_panel_refresh (RiftPlugin *rp)
 static void
 on_devices_changed (NMClient *c, NMDevice *d, RiftWifi *w)
 {
-  pick_device (w);
   schedule_refresh (w);
 }
 
@@ -1294,7 +1293,6 @@ client_ready (GObject *src, GAsyncResult *res, gpointer data)
   g_signal_connect (c, "device-added",   G_CALLBACK (on_devices_changed), w);
   g_signal_connect (c, "device-removed", G_CALLBACK (on_devices_changed), w);
 
-  pick_device (w);
   schedule_refresh (w);
 }
 
@@ -1319,17 +1317,17 @@ rift_wifi_free (RiftWifi *w)
   if (w->anim_id)
     g_source_remove (w->anim_id);
   track_active_ap (w, NULL);
-  if (w->dev)
+  if (w->client)
     {
-      g_signal_handlers_disconnect_by_data (w->dev, w);
-      g_clear_object (&w->dev);
+      const GPtrArray *devs = nm_client_get_devices (w->client);
+      for (guint i = 0; devs && i < devs->len; i++)
+        g_signal_handlers_disconnect_by_data (g_ptr_array_index (devs, i), w);
     }
   if (w->client)
     {
       g_signal_handlers_disconnect_by_data (w->client, w);
       g_clear_object (&w->client);
     }
-  g_free (w->iface);
   g_free (w->attempt_ssid);
   clear_failure (w);
   g_free (w);

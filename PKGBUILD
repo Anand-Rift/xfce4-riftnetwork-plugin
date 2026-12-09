@@ -1,6 +1,6 @@
 # Build from the source tree: makepkg -si
 pkgname=xfce4-riftcombined-plugin
-pkgver=0.4.0
+pkgver=0.4.1
 pkgrel=1
 pkgdesc="KDE-style Wi-Fi and Bluetooth panel plugin for Xfce (X11 + Wayland)"
 arch=('x86_64' 'aarch64')

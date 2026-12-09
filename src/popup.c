@@ -341,6 +341,23 @@ begin_close (RiftPlugin *rp)
 
 /* we connect before the panel does, so esc / click outside / focus loss
  * hit us first and we can animate instead of just vanishing */
+/* a dropdown list (gtk menu) is its own popup window, true while one is showing */
+static gboolean
+dropdown_open (RiftPlugin *rp)
+{
+  if (rp->menu_open)
+    return TRUE;
+  gboolean found = FALSE;
+  GList *wins = gtk_window_list_toplevels ();
+  for (GList *l = wins; l && !found; l = l->next)
+    if (l->data != (gpointer) rp->popup &&
+        gtk_window_get_window_type (GTK_WINDOW (l->data)) == GTK_WINDOW_POPUP &&
+        gtk_widget_get_visible (GTK_WIDGET (l->data)))
+      found = TRUE;
+  g_list_free (wins);
+  return found;
+}
+
 static gboolean
 on_key (GtkWidget *w, GdkEventKey *ev, RiftPlugin *rp)
 {
@@ -353,8 +370,8 @@ on_key (GtkWidget *w, GdkEventKey *ev, RiftPlugin *rp)
 static gboolean
 on_press (GtkWidget *w, GdkEventButton *ev, RiftPlugin *rp)
 {
-  /* the dropdown list is its own window, so a click on it looks like "outside" */
-  if (rp->menu_open)
+  /* a click on the dropdown list is not "outside" */
+  if (dropdown_open (rp))
     return FALSE;
   GdkWindow *at = gdk_device_get_window_at_position (ev->device, NULL, NULL);
   if (at && gdk_window_get_effective_toplevel (at) == gtk_widget_get_window (w))
@@ -369,7 +386,8 @@ on_focus (GObject *o, GParamSpec *p, RiftPlugin *rp)
 #ifdef HAVE_GTK_LAYER_SHELL
   if (!gtk_layer_is_layer_window (GTK_WINDOW (o)) || gtk_window_has_toplevel_focus (GTK_WINDOW (o)))
     return;
-  if (rp->menu_open)
+  /* focus moves to the dropdown list when it opens, that is not "outside" */
+  if (dropdown_open (rp))
     return;
   g_signal_stop_emission_by_name (o, "notify::has-toplevel-focus");
   begin_close (rp);
