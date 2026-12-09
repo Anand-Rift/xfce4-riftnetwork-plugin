@@ -51,6 +51,7 @@ typedef struct {
   /* open/close anim */
   guint            tick_id;
   gint             anim_dir;     /* +1 opening, -1 closing, 0 idle */
+  gboolean         menu_open;    /* adapter dropdown is showing, don't close on clicks in it */
   gdouble          anim_from, anim_lin;
   gint64           anim_start;
 

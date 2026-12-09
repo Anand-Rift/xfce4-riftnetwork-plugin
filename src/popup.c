@@ -353,6 +353,9 @@ on_key (GtkWidget *w, GdkEventKey *ev, RiftPlugin *rp)
 static gboolean
 on_press (GtkWidget *w, GdkEventButton *ev, RiftPlugin *rp)
 {
+  /* the dropdown list is its own window, so a click on it looks like "outside" */
+  if (rp->menu_open)
+    return FALSE;
   GdkWindow *at = gdk_device_get_window_at_position (ev->device, NULL, NULL);
   if (at && gdk_window_get_effective_toplevel (at) == gtk_widget_get_window (w))
     return FALSE;
@@ -365,6 +368,8 @@ on_focus (GObject *o, GParamSpec *p, RiftPlugin *rp)
 {
 #ifdef HAVE_GTK_LAYER_SHELL
   if (!gtk_layer_is_layer_window (GTK_WINDOW (o)) || gtk_window_has_toplevel_focus (GTK_WINDOW (o)))
+    return;
+  if (rp->menu_open)
     return;
   g_signal_stop_emission_by_name (o, "notify::has-toplevel-focus");
   begin_close (rp);
@@ -582,6 +587,14 @@ add_edges (RiftPlugin *rp, GtkWidget *overlay)
 
 /* pages */
 
+static void
+on_menu_shown (GObject *o, GParamSpec *p, RiftPlugin *rp)
+{
+  gboolean shown = FALSE;
+  g_object_get (o, "popup-shown", &shown, NULL);
+  rp->menu_open = shown;
+}
+
 static GtkWidget *
 make_page (RiftPlugin *rp, const char *title, const char *placeholder)
 {
@@ -593,6 +606,7 @@ make_page (RiftPlugin *rp, const char *title, const char *placeholder)
   GtkWidget *spinner = gtk_spinner_new ();
   GtkWidget *adapter = gtk_combo_box_text_new ();
   gtk_widget_set_no_show_all (adapter, TRUE);
+  g_signal_connect (adapter, "notify::popup-shown", G_CALLBACK (on_menu_shown), rp);
   GtkWidget *power = gtk_switch_new ();
   gtk_widget_set_valign (power, GTK_ALIGN_CENTER);
   gtk_box_pack_start (GTK_BOX (hdr), lbl,     FALSE, FALSE, 0);
@@ -655,6 +669,7 @@ static void
 on_popup_hidden (GtkWidget *w, RiftPlugin *rp)
 {
   drag_end (rp);
+  rp->menu_open = FALSE;
   gtk_toggle_button_set_active (GTK_TOGGLE_BUTTON (rp->button), FALSE);
   /* throw it all away so the next open is clean (no half typed passwords,
    * no open rows). idle so the panel's hide handler runs first */
