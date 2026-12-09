@@ -53,11 +53,9 @@ Each item is styled independently, so your Wi-Fi and Bluetooth buttons can look 
 
 - Live network list: connected first, then saved, then by signal strength
 - Click a row to expand it: security type, signal %, channel and band (2.4 / 5 / 6 GHz), BSSID
-- **Inline password entry** with a show/hide toggle; no separate dialog
-- Wrong password? The row turns red, the bad profile is removed, and it reopens for another try
-- WPA2, WPA3 (SAE), and open networks; enhanced-open (OWE) supported
-- Enterprise (802.1X) networks hand off to `nm-connection-editor`
-- Forget saved networks, search/filter the list, power switch (rfkill-aware)
+- **Inline password** with a show/hide toggle; without opening a fukin seperate dialog
+- If you typed the Wrong password The row turns red, the bad profile is removed, and it reopens for another try
+- Forget saved networks, search/filter the list 
 - **Multiple adapters:** a picker appears automatically when you have more than one Wi-Fi card
 - Scans only while the popup is open
 
