@@ -56,7 +56,7 @@ Each item is styled independently, so your Wi-Fi and Bluetooth buttons can look 
 - **Inline password** with a show/hide toggle; without opening a fukin seperate dialog
 - If you typed the Wrong password The row turns red, the bad profile is removed, and it reopens for another try
 - Forget saved networks, search/filter the list 
-- **Multiple adapters:** a picker appears automatically when you have more than one Wi-Fi card
+- **Multiple adapters:** it automatically names the network like for example if your wifi name is "fiber" it will say fiber (wlan1) and fiber (wlan2) (or as per the name of your adapter) when you have more than one Wi-Fi card
 - Scans only while the popup is open
 
 ### Bluetooth
@@ -67,7 +67,7 @@ Each item is styled independently, so your Wi-Fi and Bluetooth buttons can look 
 - Expand a device for its address, type, battery %, signal, a **Trusted** checkbox, and **Forget**
 - **Built-in pairing agent:** confirmation codes, PIN and passkey entry, and "allow this device?" prompts appear inside the popup, and the popup opens itself if a request arrives while it's closed
 - Power switch that unblocks rfkill when needed
-- **Multiple adapters:** `hci0` / `hci1` picker when you have more than one
+- **Multiple adapters:** `hci0` / `hci1` picker when you have more than one (currently dosent works)
 
 ### The panel icon tells you what's going on
 
