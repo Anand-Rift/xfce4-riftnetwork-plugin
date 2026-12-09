@@ -96,7 +96,7 @@ Each item is styled independently, so your Wi-Fi and Bluetooth buttons can look 
 ### Arch Linux
 
 ```bash
-git clone https://github.com/<your-username>/xfce4-riftcombined-plugin.git
+git clone https://github.com/Anand-Rift/xfce4-riftnetwork-plugin.git
 cd xfce4-riftcombined-plugin
 makepkg -si
 xfce4-panel -r
