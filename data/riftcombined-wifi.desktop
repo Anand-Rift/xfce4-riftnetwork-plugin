@@ -1,0 +1,9 @@
+[Xfce Panel]
+Type=X-XFCE-PanelPlugin
+Name=Rift Wi-Fi
+Comment=Wi-Fi networks, KDE-style
+Icon=network-wireless
+X-XFCE-Module=riftcombined
+X-XFCE-Internal=true
+X-XFCE-Unique=false
+X-XFCE-API=2.0

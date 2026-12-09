@@ -1,0 +1,9 @@
+[Xfce Panel]
+Type=X-XFCE-PanelPlugin
+Name=Rift Bluetooth
+Comment=Bluetooth devices, KDE-style
+Icon=bluetooth
+X-XFCE-Module=riftcombined
+X-XFCE-Internal=true
+X-XFCE-Unique=false
+X-XFCE-API=2.0
