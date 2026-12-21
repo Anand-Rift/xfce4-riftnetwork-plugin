@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.5.0
+
+- Renamed the plugin from riftcombined to riftnetwork. Panel items from the old name need to be removed and added again.
+- Removed the combined **Rift Network** item. **Rift Wi-Fi** and **Rift Bluetooth** remain.
+- Added **Network settings…** (opens `nm-connection-editor`) and **Bluetooth settings…** (opens `blueman-manager`). Each button appears only if its program is installed.
+- Wi-Fi: a failed attempt now removes only the profile it created, and only for wrong-password failures. Thanks to @hezy (PR #2). This was re-implemented from the PR description, not merged from the PR branch.
+- Bluetooth: at most two connects run at once. Turning the adapter off cancels pending connects first, so the switch no longer waits for them.
+
+## 0.4.1
+
+- Earlier builds, see git history.

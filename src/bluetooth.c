@@ -254,6 +254,17 @@ on_power (GObject *sw, GParamSpec *p, RiftBt *b)
   if (b->syncing || !b->adapter_path)
     return;
   b->want_power = gtk_switch_get_active (GTK_SWITCH (sw));
+  /* turning off: cancel pending connects first, or bluez keeps the switch waiting */
+  if (!b->want_power && b->conn)
+    {
+      GHashTableIter it;
+      gpointer k, v;
+      g_hash_table_iter_init (&it, b->busy);
+      while (g_hash_table_iter_next (&it, &k, &v))
+        if (g_str_equal (v, "Connect"))
+          g_dbus_connection_call (b->conn, BLUEZ, k, IF_DEVICE, "Disconnect", NULL, NULL,
+                                  G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
+    }
   set_prop (b, b->adapter_path, IF_ADAPTER, "Powered", g_variant_new_boolean (b->want_power),
             power_done, b);
 }
@@ -342,6 +353,13 @@ device_call (RiftBt *b, const char *path, const char *method)
 {
   if (!b->conn)
     return;
+  /* a few at once is enough: piling up connects is what froze the tab */
+  if (!g_str_equal (method, "Disconnect") && g_hash_table_size (b->busy) >= 2)
+    {
+      g_hash_table_replace (b->errors, g_strdup (path), g_strdup ("Wait for the other device first"));
+      schedule_refresh (b);
+      return;
+    }
   CallCtx *c = g_new0 (CallCtx, 1);
   c->b      = b;
   c->path   = g_strdup (path);
@@ -1210,7 +1228,7 @@ mgr_ready (GObject *src, GAsyncResult *res, gpointer data)
   RiftBt *b = data;
   if (!m)
     {
-      g_warning ("riftcombined: bluez: %s", e->message);
+      g_warning ("riftnetwork: bluez: %s", e->message);
       g_error_free (e);
       schedule_refresh (b);
       return;
@@ -1236,7 +1254,7 @@ rift_bt_new (RiftPlugin *rp)
   b->cancel     = g_cancellable_new ();
   b->busy       = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
   b->errors     = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
-  b->agent_path = g_strdup_printf ("/org/xfce/riftcombined/agent%d",
+  b->agent_path = g_strdup_printf ("/org/xfce/riftnetwork/agent%d",
                                    xfce_panel_plugin_get_unique_id (rp->plugin));
   update_panel_icon (b);
   g_dbus_object_manager_client_new_for_bus (G_BUS_TYPE_SYSTEM,

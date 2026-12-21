@@ -1,5 +1,5 @@
-project('xfce4-riftcombined-plugin', 'c',
-  version: '0.4.1',
+project('xfce4-riftnetwork-plugin', 'c',
+  version: '0.5.0',
   meson_version: '>=0.60',
   default_options: ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
 
@@ -16,7 +16,7 @@ if layer.found()
   add_project_arguments('-DHAVE_GTK_LAYER_SHELL', language: 'c')
 endif
 
-shared_module('riftcombined',
+shared_module('riftnetwork',
   'src/plugin.c', 'src/popup.c', 'src/config.c', 'src/wifi.c', 'src/bluetooth.c',
   dependencies: [gtk, panel, util, nm, layer, m],
   name_prefix: 'lib',
@@ -24,7 +24,6 @@ shared_module('riftcombined',
   install: true,
   install_dir: get_option('libdir') / 'xfce4' / 'panel' / 'plugins')
 
-install_data('data/riftcombined.desktop',
-  'data/riftcombined-wifi.desktop',
-  'data/riftcombined-bluetooth.desktop',
+install_data('data/riftnetwork-wifi.desktop',
+  'data/riftnetwork-bluetooth.desktop',
   install_dir: get_option('datadir') / 'xfce4' / 'panel' / 'plugins')

@@ -33,6 +33,8 @@ struct _RiftWifi {
 
   /* connection attempt / failure tracking */
   gchar   *attempt_ssid;
+  gchar   *attempt_uuid;      /* uuid of the profile this attempt creates */
+  gchar   *attempt_iface;     /* adapter the attempt runs on */
   gboolean attempt_new;
   gchar   *fail_ssid, *fail_msg;
   gboolean fail_reveal;
@@ -411,6 +413,23 @@ out:
 /* actions */
 
 static void
+clear_attempt (RiftWifi *w)
+{
+  g_clear_pointer (&w->attempt_ssid, g_free);
+  g_clear_pointer (&w->attempt_uuid, g_free);
+  g_clear_pointer (&w->attempt_iface, g_free);
+}
+
+/* delete one profile by uuid, never by ssid */
+static void
+delete_uuid (RiftWifi *w, const char *uuid)
+{
+  NMRemoteConnection *c = (w->client && uuid) ? nm_client_get_connection_by_uuid (w->client, uuid) : NULL;
+  if (c)
+    nm_remote_connection_delete_async (c, NULL, NULL, NULL);
+}
+
+static void
 activate_done (GObject *src, GAsyncResult *res, gpointer data)
 {
   GError *e = NULL;
@@ -422,7 +441,10 @@ activate_done (GObject *src, GAsyncResult *res, gpointer data)
     }
   RiftWifi *w = data;
   if (!ac && w->attempt_ssid)
-    set_failure (w, w->attempt_ssid, "Connection failed");
+    {
+      set_failure (w, w->attempt_ssid, "Connection failed");
+      clear_attempt (w);
+    }
   g_clear_object (&ac);
   g_clear_error (&e);
   schedule_refresh (w);
@@ -440,7 +462,10 @@ add_activate_done (GObject *src, GAsyncResult *res, gpointer data)
     }
   RiftWifi *w = data;
   if (!ac && w->attempt_ssid)
-    set_failure (w, w->attempt_ssid, "Connection failed");
+    {
+      set_failure (w, w->attempt_ssid, "Connection failed");
+      clear_attempt (w);
+    }
   g_clear_object (&ac);
   g_clear_error (&e);
   schedule_refresh (w);
@@ -463,8 +488,9 @@ do_connect (WRow *r)
     return;
 
   clear_failure (w);
-  g_free (w->attempt_ssid);
-  w->attempt_ssid = g_strdup (r->ssid);
+  clear_attempt (w);
+  w->attempt_ssid  = g_strdup (r->ssid);
+  w->attempt_iface = g_strdup (r->iface);
 
   const char *ap_path = nm_object_get_path (NM_OBJECT (r->ap));
   NMConnection *saved = find_saved (w, dev, r->ap);
@@ -478,10 +504,16 @@ do_connect (WRow *r)
     }
   else
     {
-      NMConnection *partial = NULL;
+      NMConnection *partial = nm_simple_connection_new ();
+      w->attempt_uuid = nm_utils_uuid_generate ();
+      NMSetting *con = nm_setting_connection_new ();
+      g_object_set (con, NM_SETTING_CONNECTION_ID, r->ssid,
+                    NM_SETTING_CONNECTION_UUID, w->attempt_uuid,
+                    NM_SETTING_CONNECTION_TYPE, NM_SETTING_WIRELESS_SETTING_NAME, NULL);
+      nm_connection_add_setting (partial, con);
+      g_object_unref (con);
       if (r->secure || r->owe)
         {
-          partial = nm_simple_connection_new ();
           NMSetting *sec = nm_setting_wireless_security_new ();
           if (r->owe)
             g_object_set (sec, NM_SETTING_WIRELESS_SECURITY_KEY_MGMT, "owe", NULL);
@@ -510,7 +542,7 @@ do_disconnect (WRow *r)
   NMActiveConnection *ac = dev ? nm_device_get_active_connection (NM_DEVICE (dev)) : NULL;
   if (ac)
     nm_client_deactivate_connection_async (r->w->client, ac, NULL, NULL, NULL);
-  g_clear_pointer (&r->w->attempt_ssid, g_free);
+  clear_attempt (r->w);
 }
 
 static void
@@ -913,11 +945,12 @@ spin_timeout_cb (gpointer data)
 static void
 on_state_changed (NMDevice *dev, guint new_st, guint old_st, guint reason, RiftWifi *w)
 {
-  if (w->attempt_ssid)
+  /* only the adapter that started the attempt may end it */
+  if (w->attempt_ssid && g_strcmp0 (nm_device_get_iface (dev), w->attempt_iface) == 0)
     {
       if (new_st == NM_DEVICE_STATE_ACTIVATED)
         {
-          g_clear_pointer (&w->attempt_ssid, g_free);
+          clear_attempt (w);
           clear_failure (w);
         }
       else if (new_st == NM_DEVICE_STATE_FAILED)
@@ -927,9 +960,10 @@ on_state_changed (NMDevice *dev, guint new_st, guint old_st, guint reason, RiftW
                        || reason == NM_DEVICE_STATE_REASON_SUPPLICANT_TIMEOUT
                        || reason == NM_DEVICE_STATE_REASON_SUPPLICANT_CONFIG_FAILED;
           set_failure (w, w->attempt_ssid, auth ? "Wrong password?" : "Connection failed");
-          if (w->attempt_new)
-            forget_ssid (w, w->attempt_ssid);   /* drop the bad profile, ask again */
-          g_clear_pointer (&w->attempt_ssid, g_free);
+          /* drop only the profile this attempt made, and only for a bad password */
+          if (w->attempt_new && auth)
+            delete_uuid (w, w->attempt_uuid);
+          clear_attempt (w);
         }
     }
   schedule_refresh (w);
@@ -1276,7 +1310,7 @@ client_ready (GObject *src, GAsyncResult *res, gpointer data)
   RiftWifi *w = data;
   if (!c)
     {
-      g_warning ("riftcombined: %s", e->message);
+      g_warning ("riftnetwork: %s", e->message);
       g_error_free (e);
       schedule_refresh (w);
       return;
@@ -1329,6 +1363,8 @@ rift_wifi_free (RiftWifi *w)
       g_clear_object (&w->client);
     }
   g_free (w->attempt_ssid);
+  g_free (w->attempt_uuid);
+  g_free (w->attempt_iface);
   clear_failure (w);
   g_free (w);
 }

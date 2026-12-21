@@ -37,17 +37,14 @@ Rift fills that gap. It's a native `xfce4-panel` plugin that shows up in
 
 ## Features
 
-### Three panel items, one plugin
-
-Add whichever fits your panel. All three share a single library, so using more than one costs nothing extra.
+### Two panel items, one library
 
 | Item | What it is |
 |---|---|
-| **Rift Network** | Wi-Fi and Bluetooth in one popup, with sliding tabs |
-| **Rift Wi-Fi** | Wi-Fi only |
-| **Rift Bluetooth** | Bluetooth only |
+| **Rift Wi-Fi** | Wi-Fi networks |
+| **Rift Bluetooth** | Bluetooth devices |
 
-Each item is styled independently, so your Wi-Fi and Bluetooth buttons can look different.
+Both share one library and are styled independently, so your Wi-Fi and Bluetooth buttons can look different.
 
 ### Wi-Fi
 
@@ -55,7 +52,8 @@ Each item is styled independently, so your Wi-Fi and Bluetooth buttons can look 
 - Click a row to expand it: security type, signal %, channel and band (2.4 / 5 / 6 GHz), BSSID
 - **Inline password** with a show/hide toggle; without opening a fukin seperate dialog
 - If you typed the Wrong password The row turns red, the bad profile is removed, and it reopens for another try
-- Forget saved networks, search/filter the list 
+- Forget saved networks, search/filter the list
+- **Network settings…** button at the bottom opens `nm-connection-editor` (shown only if it's installed) 
 - **Multiple adapters:** it automatically names the network like for example if your wifi name is "fiber" it will say fiber (wlan1) and fiber (wlan2) (or as per the name of your adapter) when you have more than one Wi-Fi card
 - Scans only while the popup is open
 
@@ -67,6 +65,7 @@ Each item is styled independently, so your Wi-Fi and Bluetooth buttons can look 
 - Expand a device for its address, type, battery %, signal, a **Trusted** checkbox, and **Forget**
 - **Built-in pairing agent:** confirmation codes, PIN and passkey entry, and "allow this device?" prompts appear inside the popup, and the popup opens itself if a request arrives while it's closed
 - Power switch that unblocks rfkill when needed
+- **Bluetooth settings…** button at the bottom opens `blueman-manager` (shown only if it's installed)
 - **Multiple adapters:** `hci0` / `hci1` picker when you have more than one (currently dosent works)
 
 ### The panel icon are animated..theres some bug but its animated
@@ -127,7 +126,10 @@ without `gtk-layer-shell`.
 
 ## Setup
 
-1. Open **Panel Preferences → Items → +** and add **Rift Network**, **Rift Wi-Fi**, or **Rift Bluetooth**.
+1. Open **Panel Preferences → Items → +** and add **Rift Wi-Fi**, **Rift Bluetooth**, or both.
+
+   Upgrading from 0.4.x? The old **Rift Network** item no longer exists. Remove it from
+   **Panel Preferences → Items** and add the Wi-Fi and Bluetooth items instead.
 2. **Remove `nm-applet` and `blueman-applet` from your autostart** (Session and Startup →
    Application Autostart). If they keep running they compete with Rift for password prompts and
    pairing requests, and you'll get their dialogs instead of Rift's.
@@ -141,7 +143,7 @@ Right-click → **Properties**:
 |---|---|
 | **Appearance** | Style (theme / solid / glass), background, text, border and accent colors, corner radius |
 | **Animation** | Effect (none / fade / slide / fade + slide / zoom) and duration |
-| **Behavior** | Search bar on/off, drag-to-resize on/off, Wi-Fi percentage next to the icon, which tab Combined opens on (Wi-Fi / Bluetooth / last used), popup width and height |
+| **Behavior** | Search bar on/off, drag-to-resize on/off, Wi-Fi percentage next to the icon, popup width and height |
 
 **Restore Defaults** is one click away. Settings are stored per panel item in a plain keyfile managed by Xfce.
 
@@ -170,7 +172,11 @@ Everything is event-driven: the plugin redraws when NetworkManager or BlueZ repo
 - Enterprise (802.1X) networks need `nm-connection-editor` to set up
 - There is no NetworkManager secret agent. If a saved network's password changes, use **Forget** and re-enter it
 - Wired, VPN, and tethering connections are reflected in the panel icon, but only Wi-Fi networks appear in the popup list
-- If you Spam  Bluetooth Connections it will freeze because i havent added the "multithreading thing" si dont spam it pls.
+- Bluetooth connects run two at a time. Clicking more devices shows "Wait for the other device first" until one finishes.
+## Thanks
+
+Thanks to [](https://github.com/hezy) for the Wi-Fi profile fix in #2. A failed connection now removes only the profile that attempt created, not every saved network with that name. The change was re-implemented from the PR description in 0.5.0.
+
 ## Roadmap
 
 - [ ] Wired / VPN / tethering rows in the popup

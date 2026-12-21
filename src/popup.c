@@ -613,8 +613,22 @@ on_menu_shown (GObject *o, GParamSpec *p, RiftPlugin *rp)
   rp->menu_open = shown;
 }
 
+static void
+on_settings_clicked (GtkButton *btn, RiftPlugin *rp)
+{
+  const char *exe = g_object_get_data (G_OBJECT (btn), "exe");
+  GError *e = NULL;
+  if (!g_spawn_command_line_async (exe, &e))
+    {
+      g_warning ("riftnetwork: %s", e->message);
+      g_error_free (e);
+    }
+  rift_popup_hide (rp);
+}
+
 static GtkWidget *
-make_page (RiftPlugin *rp, const char *title, const char *placeholder)
+make_page (RiftPlugin *rp, const char *title, const char *placeholder,
+           const char *settings_label, const char *settings_exe)
 {
   GtkWidget *page = gtk_box_new (GTK_ORIENTATION_VERTICAL, 8);
 
@@ -655,6 +669,19 @@ make_page (RiftPlugin *rp, const char *title, const char *placeholder)
   gtk_box_pack_start (GTK_BOX (page), hdr,    FALSE, FALSE, 0);
   gtk_box_pack_start (GTK_BOX (page), search, FALSE, FALSE, 0);
   gtk_box_pack_start (GTK_BOX (page), scroll, TRUE,  TRUE,  0);
+
+  /* footer: only when the settings program is installed */
+  gchar *found = g_find_program_in_path (settings_exe);
+  if (found)
+    {
+      GtkWidget *foot = gtk_button_new_with_label (settings_label);
+      gtk_button_set_relief (GTK_BUTTON (foot), GTK_RELIEF_NONE);
+      gtk_widget_set_halign (foot, GTK_ALIGN_START);
+      g_object_set_data (G_OBJECT (foot), "exe", (gpointer) settings_exe);
+      g_signal_connect (foot, "clicked", G_CALLBACK (on_settings_clicked), rp);
+      gtk_box_pack_start (GTK_BOX (page), foot, FALSE, FALSE, 0);
+    }
+  g_free (found);
 
   g_object_set_data (G_OBJECT (page), "power",       power);
   g_object_set_data (G_OBJECT (page), "adapter",     adapter);
@@ -709,9 +736,11 @@ build_popup (RiftPlugin *rp)
 
   GtkWidget *wifi = NULL, *bt = NULL, *content;
   if (rp->mode != RIFT_MODE_BLUETOOTH)
-    wifi = make_page (rp, "Wi-Fi", "Searching for networks…");
+    wifi = make_page (rp, "Wi-Fi", "Searching for networks…",
+                     "Network settings…", "nm-connection-editor");
   if (rp->mode != RIFT_MODE_WIFI)
-    bt = make_page (rp, "Bluetooth", "Searching for devices…");
+    bt = make_page (rp, "Bluetooth", "Searching for devices…",
+                    "Bluetooth settings…", "blueman-manager");
 
   GtkWidget *stack = NULL;
   if (wifi && bt)
