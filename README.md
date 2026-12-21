@@ -69,7 +69,7 @@ Each item is styled independently, so your Wi-Fi and Bluetooth buttons can look 
 - Power switch that unblocks rfkill when needed
 - **Multiple adapters:** `hci0` / `hci1` picker when you have more than one (currently dosent works)
 
-### The panel icon tells you what's going on
+### The panel icon are animated..theres some bug but its animated
 
 - **Wi-Fi signal bars** drawn at the exact panel icon size: strong (≥70%), medium (≥40%), weak (≥10%)
 - **Optional percentage** shown right next to the icon
@@ -170,7 +170,7 @@ Everything is event-driven: the plugin redraws when NetworkManager or BlueZ repo
 - Enterprise (802.1X) networks need `nm-connection-editor` to set up
 - There is no NetworkManager secret agent. If a saved network's password changes, use **Forget** and re-enter it
 - Wired, VPN, and tethering connections are reflected in the panel icon, but only Wi-Fi networks appear in the popup list
-
+- If you Spam  Bluetooth Connections it will freeze because i havent added the "multithreading thing" si dont spam it pls.
 ## Roadmap
 
 - [ ] Wired / VPN / tethering rows in the popup
