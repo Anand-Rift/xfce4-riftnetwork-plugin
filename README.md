@@ -2,7 +2,7 @@
   <img alt="Xfce panel plugin" src="https://img.shields.io/badge/Xfce-panel%20plugin-2284f2?style=flat-square">
   <img alt="Wayland and X11" src="https://img.shields.io/badge/Wayland%20%7C%20X11-supported-3daee9?style=flat-square">
   <img alt="Language" src="https://img.shields.io/badge/written%20in-C%20%2B%20GTK3-555?style=flat-square">
-  <img alt="License" src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue?style=flat-square">
+  <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square">
 </p>
 
 <p align="center">
@@ -186,7 +186,7 @@ version, whether you're on X11 or Wayland (and which compositor), and the output
 
 ## License
 
-GPL-2.0-or-later. See [`LICENSE`](LICENSE).
+GPL-3.0-or-later. See [`LICENSE`](LICENSE).
 
 ## Credits
 
