@@ -175,7 +175,7 @@ Everything is event-driven: the plugin redraws when NetworkManager or BlueZ repo
 - Bluetooth connects run two at a time. Clicking more devices shows "Wait for the other device first" until one finishes.
 ## Thanks
 
-Thanks to [](https://github.com/hezy)  for the Wi-Fi profile fix in #2. A failed connection now removes only the profile that attempt created, not every saved network with that name. The change was re-implemented from the PR description in 0.5.0.
+Thanks to [Hezy](https://github.com/hezy)  for the Wi-Fi profile fix in #2. A failed connection now removes only the profile that attempt created, not every saved network with that name. The change was re-implemented from the PR description in 0.5.0.
 
 ## Roadmap
 
