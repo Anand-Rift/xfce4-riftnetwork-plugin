@@ -36,6 +36,8 @@ struct _RiftBt {
   gchar              *discovering_on;  /* adapter we started discovery on */
   gboolean            want_power;
   guint               power_retry_id;
+  gboolean            power_pending;   /* rfkill unblocked, waiting for the adapter to appear */
+  guint               power_pending_id;
 
   /* pairing agent */
   gchar                 *agent_path;
@@ -215,6 +217,52 @@ rfkill_unblock_bt (void)
   return n > 0;
 }
 
+/* some laptops (ThinkPad) remove the adapter while Bluetooth is rfkill-blocked,
+ * so the block has to be read from sysfs, not from BlueZ */
+static gboolean
+rfkill_flag (const char *dev, const char *file)
+{
+  gchar *path = g_build_filename ("/sys/class/rfkill", dev, file, NULL);
+  gchar *text = NULL;
+  gboolean on = g_file_get_contents (path, &text, NULL, NULL) && text[0] == '1';
+  g_free (text);
+  g_free (path);
+  return on;
+}
+
+static void
+rfkill_bt_state (gboolean *soft, gboolean *hard)
+{
+  *soft = *hard = FALSE;
+  GDir *dir = g_dir_open ("/sys/class/rfkill", 0, NULL);
+  if (!dir)
+    return;
+  const char *dev;
+  while ((dev = g_dir_read_name (dir)))
+    {
+      gchar *path = g_build_filename ("/sys/class/rfkill", dev, "type", NULL);
+      gchar *type = NULL;
+      if (g_file_get_contents (path, &type, NULL, NULL) && g_str_equal (g_strstrip (type), "bluetooth"))
+        {
+          *soft |= rfkill_flag (dev, "soft");
+          *hard |= rfkill_flag (dev, "hard");
+        }
+      g_free (type);
+      g_free (path);
+    }
+  g_dir_close (dir);
+}
+
+static gboolean
+power_pending_expired (gpointer data)
+{
+  RiftBt *b = data;
+  b->power_pending_id = 0;
+  b->power_pending    = FALSE;   /* no adapter appeared, let the switch show the real state */
+  schedule_refresh (b);
+  return G_SOURCE_REMOVE;
+}
+
 static void power_done (GObject *src, GAsyncResult *res, gpointer data);
 
 static gboolean
@@ -251,9 +299,20 @@ power_done (GObject *src, GAsyncResult *res, gpointer data)
 static void
 on_power (GObject *sw, GParamSpec *p, RiftBt *b)
 {
-  if (b->syncing || !b->adapter_path)
+  if (b->syncing)
     return;
   b->want_power = gtk_switch_get_active (GTK_SWITCH (sw));
+  if (!b->adapter_path)
+    {
+      /* no adapter: it may only be hidden by an rfkill block */
+      b->power_pending = b->want_power && rfkill_unblock_bt ();
+      if (b->power_pending_id)
+        g_source_remove (b->power_pending_id);
+      b->power_pending_id = b->power_pending
+                          ? g_timeout_add_seconds (10, power_pending_expired, b) : 0;
+      schedule_refresh (b);
+      return;
+    }
   /* turning off: cancel pending connects first, or bluez keeps the switch waiting */
   if (!b->want_power && b->conn)
     {
@@ -572,10 +631,13 @@ update_panel_icon (RiftBt *b)
   gdouble alpha = 1.0;
   gchar *tip;
 
+  gboolean soft, hard;
+  rfkill_bt_state (&soft, &hard);
+
   if (!bluez_running (b))
     tip = g_strdup ("Bluetooth: service not running");
   else if (!b->adapter_path)
-    tip = g_strdup ("Bluetooth: no adapter");
+    tip = g_strdup (soft || hard ? "Bluetooth is off" : "Bluetooth: no adapter");
   else if (!adapter_powered (b))
     tip = g_strdup ("Bluetooth is off");
   else
@@ -1026,15 +1088,32 @@ do_refresh (gpointer data)
 
   pick_adapter (b);
   register_agent (b);
+
+  /* the adapter came back after an unblock from the switch: power it on */
+  if (b->power_pending && b->adapter_path)
+    {
+      b->power_pending = FALSE;
+      if (b->power_pending_id)
+        {
+          g_source_remove (b->power_pending_id);
+          b->power_pending_id = 0;
+        }
+      if (b->want_power && !adapter_powered (b))
+        set_prop (b, b->adapter_path, IF_ADAPTER, "Powered", g_variant_new_boolean (TRUE), power_done, b);
+    }
+
   update_panel_icon (b);
   if (!b->page)
     return G_SOURCE_REMOVE;
 
   gboolean running = bluez_running (b);
-  gboolean on      = running && adapter_powered (b);
+  gboolean on      = running && (adapter_powered (b) || b->power_pending);
+  gboolean soft, hard;
+  rfkill_bt_state (&soft, &hard);
+  gboolean unblockable = !b->adapter_path && soft && !hard;
 
   b->syncing = TRUE;
-  gtk_widget_set_sensitive (b->power, running && b->adapter_path);
+  gtk_widget_set_sensitive (b->power, running && (b->adapter_path || unblockable || b->power_pending));
   gtk_switch_set_active (GTK_SWITCH (b->power), on);
   sync_adapters (b);
   b->syncing = FALSE;
@@ -1048,7 +1127,10 @@ do_refresh (gpointer data)
 
   const char *ph = NULL;
   if (!running)              ph = "The Bluetooth service (bluetoothd) is not running.";
-  else if (!b->adapter_path) ph = "No Bluetooth adapter found.";
+  else if (!b->adapter_path) ph = b->power_pending ? "Turning Bluetooth on…"
+                                : hard            ? "Bluetooth is disabled by a hardware switch."
+                                : soft            ? "Bluetooth is off."
+                                :                   "No Bluetooth adapter found.";
   else if (!on)              ph = "Bluetooth is off.";
   if (ph)
     {
@@ -1275,6 +1357,8 @@ rift_bt_free (RiftBt *b)
     g_source_remove (b->refresh_id);
   if (b->power_retry_id)
     g_source_remove (b->power_retry_id);
+  if (b->power_pending_id)
+    g_source_remove (b->power_pending_id);
 
   if (b->conn)
     {
