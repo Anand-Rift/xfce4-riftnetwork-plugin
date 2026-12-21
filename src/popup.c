@@ -76,8 +76,13 @@ rift_popup_restyle (RiftPlugin *rp)
       "#%1$s frame > border { border-color: alpha(%2$s, 0.16); }",
       id, fg);
 
+  /* themes such as Arc draw the whole switch as an image, so leave it alone in theme style */
+  if (c->style != RIFT_STYLE_THEME)
+    g_string_append_printf (s,
+      "#%1$s switch:checked { background-image: none; background-color: %2$s; border-color: shade(%2$s, 0.85); }",
+      id, acc);
+
   g_string_append_printf (s,
-    "#%1$s switch:checked { background-image: none; background-color: %2$s; border-color: shade(%2$s, 0.85); }"
     "#%1$s .suggested-action { background-image: none; background-color: %2$s; border-color: shade(%2$s, 0.85);"
     "  color: #ffffff; text-shadow: none; }"
     "#%1$s stackswitcher button:checked { box-shadow: inset 0 -2px %2$s; }"
