@@ -5,6 +5,8 @@
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue?style=flat-square">
 </p>
 
+## Important! : Live in AUR you can download it by running "yay -S xfce4-riftnetwork-plugin" (or paru -S xfce4-riftnetwork-plugin)
+
 <p align="center">
   <b>A real Xfce panel plugin for Wi-Fi and Bluetooth.</b><br>
   KDE-style popups, live signal, pairing, animations, and a theme you can bend to your taste.<br>
