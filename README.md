@@ -93,6 +93,10 @@ Both share one library and are styled independently, so your Wi-Fi and Bluetooth
 ## Installation
 
 ### Arch Linux
+```bash
+yay -S xfce4-riftnetwork-plugin
+```
+or
 
 ```bash
 git clone https://github.com/Anand-Rift/xfce4-riftnetwork-plugin.git
