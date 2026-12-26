@@ -511,7 +511,6 @@ do_connect (WRow *r)
                     NM_SETTING_CONNECTION_UUID, w->attempt_uuid,
                     NM_SETTING_CONNECTION_TYPE, NM_SETTING_WIRELESS_SETTING_NAME, NULL);
       nm_connection_add_setting (partial, con);
-      g_object_unref (con);
       if (r->secure || r->owe)
         {
           NMSetting *sec = nm_setting_wireless_security_new ();

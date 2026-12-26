@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Fixed a crash when connecting to a new network. Thanks @hezy (#3).
+
 ## 0.5.0
 
 - Renamed the plugin from riftcombined to riftnetwork. Panel items from the old name need to be removed and added again.

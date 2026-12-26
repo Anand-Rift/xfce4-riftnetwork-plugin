@@ -1,5 +1,5 @@
 project('xfce4-riftnetwork-plugin', 'c',
-  version: '0.5.0',
+  version: '0.5.1',
   meson_version: '>=0.60',
   default_options: ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
 
