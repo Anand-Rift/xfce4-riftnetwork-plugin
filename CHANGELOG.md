@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+
+- Bluetooth: let the power switch remove an rfkill block when the adapter is hidden by rfkill (#4).
+- Popup: keep the GTK theme's switch image when using theme style (#4).
+
 ## 0.5.1
 
 - Fixed a crash when connecting to a new network. Thanks @hezy (#3).
